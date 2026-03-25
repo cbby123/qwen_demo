@@ -1,39 +1,41 @@
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
 
-device = "cuda" if torch.cuda.is_available() else "cpu"
+# ✅ 正确的 Qwen3-0.6B 模型 ID（没有 -Instruct）
+model_name = "Qwen/Qwen3-0.6B"
 
-# ✅ 正确可运行的 Qwen3 官方模型
-model_path = "Qwen/Qwen3-1.8B-Instruct"
-
+tokenizer = AutoTokenizer.from_pretrained(model_name)
 model = AutoModelForCausalLM.from_pretrained(
-    model_path,
+    model_name,
     torch_dtype=torch.float32,
-    device_map="cpu"
+    device_map="cpu",
+    trust_remote_code=True  # Qwen3 需要加这个
 )
-tokenizer = AutoTokenizer.from_pretrained(model_path)
 
 prompt = "简单介绍一下你自己"
-messages = [
-    {"role": "system", "content": "You are a helpful assistant."},
-    {"role": "user", "content": prompt}
-]
+messages = [{"role": "user", "content": prompt}]
 
+# Qwen3 对话模板（和 Qwen2.5 略有不同）
 text = tokenizer.apply_chat_template(
     messages,
     tokenize=False,
-    add_generation_prompt=True
+    add_generation_prompt=True,
+    # Qwen3 默认开启思考模式，可手动关闭：enable_thinking=False
 )
-model_inputs = tokenizer([text], return_tensors="pt").to(device)
 
-generated_ids = model.generate(**model_inputs, max_new_tokens=512)
-generated_ids = [
-    output_ids[len(input_ids):] for input_ids, output_ids in zip(model_inputs.input_ids, generated_ids)
-]
+inputs = tokenizer([text], return_tensors="pt").to("cpu")
 
-response = tokenizer.batch_decode(generated_ids, skip_special_tokens=True)[0]
+with torch.no_grad():
+    outputs = model.generate(
+        **inputs,
+        max_new_tokens=512,
+        temperature=0.6,  # 思考模式推荐参数
+        top_p=0.95
+    )
+
+response = tokenizer.decode(outputs[0][len(inputs.input_ids[0]):], skip_special_tokens=True)
 
 print("=" * 50)
-print("✅ Qwen3 推理成功！")
+print("✅ Qwen3-0.6B 运行成功（官方主版本）")
 print("=" * 50)
 print(response)
